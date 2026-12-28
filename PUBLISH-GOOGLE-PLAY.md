@@ -43,8 +43,8 @@ keytool -genkey -v -keystore runaway-upload.keystore -alias upload -keyalg RSA -
 4. После выхода в Play привяжите приложение в AdMob к странице в магазине.
 
 ## Шаг 4. Репозиторий на GitHub и сборка
-1. Создайте на github.com новый репозиторий (можно приватный), например `runaway-blocks`.
-2. Загрузите в него **содержимое** папки `strelki` (так, чтобы `game/`, `android-app/`, `.github/` лежали в корне). Проще всего: «Add file → Upload files» и перетащить папки.
+1. Репозиторий уже создан: `sss1113sss/runaway-blocks` (приватный), игра и всё для Android в нём. Если меняете игру в папке `strelki`, загрузите новые файлы туда же.
+2. Если GitHub пишет, что задача не запустилась из-за оплаты (failed payments / spending limit), откройте github.com → Settings → Billing and plans и исправьте способ оплаты или лимит. Для публичных репозиториев сборка бесплатна.
 3. Settings → Secrets and variables → Actions → **New repository secret**, по одному:
    - `KEYSTORE_BASE64` — текст из шага 2;
    - `KEYSTORE_PASSWORD` и `KEY_PASSWORD` — пароль ключа;
