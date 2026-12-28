@@ -1,0 +1,6 @@
+{
+  "appId": "com.runawayblocks.game",
+  "appName": "Runaway Blocks",
+  "webDir": "www",
+  "android": { "backgroundColor": "#0b8f82" }
+}

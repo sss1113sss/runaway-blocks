@@ -1,0 +1,20 @@
+{
+  "name": "runaway-blocks-android",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Android-обёртка игры «Беглые блоки» (Capacitor + AdMob)",
+  "scripts": {
+    "www": "bash prepare-www.sh",
+    "setup": "bash prepare-www.sh && npx cap add android && node patch-android.js && npx cap sync android",
+    "sync": "bash prepare-www.sh && npx cap sync android",
+    "open": "npx cap open android"
+  },
+  "dependencies": {
+    "@capacitor/android": "9.2.1",
+    "@capacitor/core": "9.2.1",
+    "@capacitor-community/admob": "9.1.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.2.1"
+  }
+}
