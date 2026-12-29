@@ -1,7 +1,7 @@
 /* Меню, экраны, монеты, подсказки, обучение, миры, сундук, задания дня, скины, реклама, сохранения. */
 (function () {
   var $ = function (id) { return document.getElementById(id); };
-  var S = { level: 1, coins: 0, hints: 2, sound: true, music: true, giftDay: '', seen: {}, chest: 0, skin: 0, owned: [0], daily: null };
+  var S = { level: 1, coins: 0, hints: 2, sound: true, music: true, giftDay: '', seen: {}, chest: 0, skin: 0, owned: [0], daily: null, gold: { level: 0, ids: [] } };
   var HINT_PRICE = 40, CHEST_STARS = 15, contUsed = false, doubled = false, lastReward = 0, levelsSinceAd = 0, goingNext = false, tutMoves = 0, tutOn = false;
   var screens = ['menu', 'pause', 'win', 'lose', 'top', 'buy', 'daily', 'skins', 'chestScr'];
   var LV = { combo: 0 }; // статистика текущего уровня
@@ -135,6 +135,9 @@
     applyWorld(n);
     Game.setSkin(SKINS[S.skin].pal);
     Game.start(n);
+    // золото каждого блока даётся один раз: после «Заново» собранные блоки уже обычные
+    if (S.gold.level !== n) S.gold = { level: n, ids: [] };
+    Game._state().pieces.forEach(function (q) { if (S.gold.ids.indexOf(q.id) >= 0) q.gold = 0; });
     show(null); refresh();
     var kind = levelKind(n);
     $('lvl').textContent = T('levelN', { n: n });
@@ -172,7 +175,7 @@
   };
   Game.onExit = function (q, pos) {
     quest('blocks');
-    if (q.gold) { var g = 3 * coinMult(Game.level); S.coins += g; floatCoin(pos.x, pos.y, g); Sfx.coin(); quest('gold'); refresh(); }
+    if (q.gold) { var g = 3 * coinMult(Game.level); S.coins += g; S.gold.ids.push(q.id); floatCoin(pos.x, pos.y, g); Sfx.coin(); quest('gold'); refresh(); }
     if (q.hadBomb) quest('bomb');
   };
   Game.onIce = function () { quest('ice'); };
@@ -267,7 +270,7 @@
   bind('btnHome', function () { Game.clear(); show('menu'); refresh(); });
 
   function useHint() {
-    if (Game.done) return;
+    if (Game.done || Game.hintShown()) return;
     if (S.hints <= 0) { Game.paused = true; show('buy'); refresh(); return; }
     if (Game.hint()) { S.hints--; save(); refresh(); $('bHint').classList.remove('glow'); }
   }
@@ -364,14 +367,31 @@
   document.addEventListener('visibilitychange', function () { if (document.hidden) Sfx.pauseAll(); else if (!Platform.adBusy) Sfx.resumeAll(); });
   document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 
+  /* Сохранение могло повредиться: берём только правильные поля, остальное остаётся по умолчанию */
+  function readSave(d) {
+    function num(v, def, min) { v = v === null || v === '' ? NaN : Math.floor(Number(v)); return isFinite(v) && v >= min ? v : def; }
+    function obj(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
+    S.level = num(d.level, S.level, 1); S.coins = num(d.coins, S.coins, 0); S.hints = num(d.hints, S.hints, 0);
+    S.chest = Math.min(CHEST_STARS, num(d.chest, 0, 0));
+    ['sound', 'music'].forEach(function (k) { if (typeof d[k] === 'boolean') S[k] = d[k]; });
+    if (typeof d.giftDay === 'string') S.giftDay = d.giftDay;
+    if (obj(d.seen)) S.seen = d.seen;
+    if (Array.isArray(d.owned)) S.owned = d.owned.filter(function (i) { return SKINS[i] && typeof i === 'number'; });
+    if (S.owned.indexOf(0) < 0) S.owned.push(0);
+    S.skin = S.owned.indexOf(d.skin) >= 0 ? d.skin : 0;
+    if (obj(d.gold) && Array.isArray(d.gold.ids)) S.gold = { level: num(d.gold.level, 0, 0), ids: d.gold.ids };
+    if (obj(d.daily) && Array.isArray(d.daily.list) && d.daily.list.every(function (q) {
+      return obj(q) && QUESTS.some(function (x) { return x.t === q.t; }) && num(q.n, 0, 1) && num(q.r, 0, 1) && num(q.p, -1, 0) >= 0;
+    })) S.daily = d.daily;
+  }
+
   Game.init($('cv')); lowClass();
   Platform.init().then(function () {
     LANG = pickLang(Platform.lang);
     applyI18n();
     return Platform.load();
   }).then(function (d) {
-    if (d) for (var k in S) if (d[k] !== undefined) S[k] = d[k];
-    S.seen = S.seen || {}; S.owned = S.owned || [0]; if (!SKINS[S.skin]) S.skin = 0;
+    readSave(d || {});
     Sfx.sound = S.sound; Sfx.music = S.music;
     applyWorld(S.level);
     buildLogo(); refresh(); show('menu');
