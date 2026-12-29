@@ -2,7 +2,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   var S = { level: 1, coins: 0, hints: 2, sound: true, music: true, giftDay: '', seen: {}, chest: 0, skin: 0, owned: [0], daily: null };
-  var HINT_PRICE = 40, CHEST_STARS = 15, contUsed = false, doubled = false, lastReward = 0, levelsSinceAd = 0, tutMoves = 0, tutOn = false;
+  var HINT_PRICE = 40, CHEST_STARS = 15, contUsed = false, doubled = false, lastReward = 0, levelsSinceAd = 0, goingNext = false, tutMoves = 0, tutOn = false;
   var screens = ['menu', 'pause', 'win', 'lose', 'top', 'buy', 'daily', 'skins', 'chestScr'];
   var LV = { combo: 0 }; // статистика текущего уровня
 
@@ -77,6 +77,7 @@
     $('btnGift').classList.toggle('hidden', S.giftDay === today());
     $('btnGift').textContent = T('gift');
     $('dailyDot').classList.toggle('hidden', !dailyReady());
+    $('btnPrivacy').classList.toggle('hidden', !Platform.privacyOptions);
   }
   function buildLogo() {
     var el = $('logo'); el.innerHTML = '';
@@ -179,6 +180,7 @@
   Game.onFirstMistake = function () { if (Game.level <= 3) tip(T('tut2'), 3500); };
   Game.onLocked = function () { tip(T('lockedMsg'), 2000); };
   Game.onCombo = function (c) { if (c >= 5 && !LV.combo) { LV.combo = 1; quest('combo'); } if (c === 3 || c === 5 || c % 5 === 0) toast(T('combo', { n: c })); };
+  var winView = null;
   Game.onWin = function (r) {
     Platform.gameplayStop();
     var n = Game.level;
@@ -188,7 +190,11 @@
     if (n >= S.level) S.level = n + 1;
     quest('levels'); if (stars === 3) quest('perfect');
     var before = S.chest; S.chest = Math.min(CHEST_STARS, S.chest + stars);
-    save(); Platform.setScore(S.level - 1);
+    Platform.save(S, true); Platform.setScore(S.level - 1);
+    winView = { stars: stars, reward: reward, before: before };
+  };
+  Game.onWinShow = function () {
+    var stars = winView.stars, reward = winView.reward, before = winView.before;
     $('winTitle').textContent = T(stars === 3 ? 'winPerfect' : 'winOk');
     var st = $('stars').children;
     for (var i = 0; i < 3; i++) { st[i].className = ''; void st[i].offsetWidth; if (i < stars) st[i].className = 'on'; }
@@ -222,7 +228,9 @@
 
   bind('btnPlay', function () { if (S.music) Sfx.startMusic(); startLevel(S.level); });
   bind('btnNext', function () {
-    var go = function () { startLevel(Game.level + 1); };
+    if (goingNext) return; // второе нажатие, пока открывается реклама
+    goingNext = true;
+    var go = function () { goingNext = false; startLevel(Game.level + 1); };
     if (Game.level >= 3 && levelsSinceAd >= 2) { levelsSinceAd = 0; Platform.showInterstitial().then(go); } else go();
   });
   bind('btnChest', function () {
@@ -252,13 +260,14 @@
   });
   bind('btnRetry', function () { startLevel(Game.level); });
   bind('btnHome3', function () { Game.clear(); show('menu'); refresh(); });
-  bind('btnPause', function () { Game.paused = true; Platform.gameplayStop(); show('pause'); });
+  bind('btnPause', function () { if (Game.won) return; Game.paused = true; Platform.gameplayStop(); show('pause'); });
   bind('btnResume', function () { Game.paused = false; show(null); Platform.gameplayStart(); });
   bind('btnRestart', function () { startLevel(Game.level); });
-  bind('bRestart', function () { startLevel(Game.level); });
+  bind('bRestart', function () { if (Game.won) return; startLevel(Game.level); });
   bind('btnHome', function () { Game.clear(); show('menu'); refresh(); });
 
   function useHint() {
+    if (Game.done) return;
     if (S.hints <= 0) { Game.paused = true; show('buy'); refresh(); return; }
     if (Game.hint()) { S.hints--; save(); refresh(); $('bHint').classList.remove('glow'); }
   }
@@ -328,6 +337,7 @@
   function toggleMusic() { S.music = Sfx.music = !S.music; if (S.music) Sfx.startMusic(); save(); refresh(); }
   bind('btnSound', toggleSound); bind('btnSound2', toggleSound);
   bind('btnMusic', toggleMusic); bind('btnMusic2', toggleMusic);
+  bind('btnPrivacy', function () { Platform.showPrivacyOptions(); });
   bind('btnGift', function () { S.giftDay = today(); S.coins += 30; save(); refresh(); toast(T('giftTaken')); });
   bind('btnTop', function () {
     var list = $('topList'); list.innerHTML = '';
@@ -346,13 +356,15 @@
   });
 
   window.addEventListener('resize', function () { setTimeout(placeHand, 50); });
-  var wasPaused = false;
-  Platform.onPause(function () { wasPaused = Game.paused; Game.paused = true; Sfx.pauseAll(); });
-  Platform.onResume(function () { Game.paused = wasPaused || !$('pause').classList.contains('hidden') || !$('buy').classList.contains('hidden'); Sfx.resumeAll(); });
+  function lowClass() { $('app').classList.toggle('low', Game.isLow()); }
+  window.addEventListener('resize', lowClass);
+  // Паузу ставят и игра, и сам Яндекс, поэтому её состояние берём с экрана, а не запоминаем
+  Platform.onPause(function () { Game.paused = true; Sfx.pauseAll(); });
+  Platform.onResume(function () { if (Platform.adBusy) return; Game.paused = !$('pause').classList.contains('hidden') || !$('buy').classList.contains('hidden'); Sfx.resumeAll(); });
   document.addEventListener('visibilitychange', function () { if (document.hidden) Sfx.pauseAll(); else if (!Platform.adBusy) Sfx.resumeAll(); });
   document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 
-  Game.init($('cv'));
+  Game.init($('cv')); lowClass();
   Platform.init().then(function () {
     LANG = pickLang(Platform.lang);
     applyI18n();
