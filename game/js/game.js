@@ -187,18 +187,33 @@ var Game = (function () {
   G.setSkin = function (pal) { for (var i = 0; i < 4; i++) COLORS[i] = pal[i]; };
   G.minBomb = function () { var m = 0; pieces.forEach(function (o) { if (!o.gone && o.bomb && (!m || o.bomb < m)) m = o.bomb; }); return m; };
 
-  /* Лучший ход: свободный блок, который открывает путь большему числу других. */
+  /* Срочность блоков: наименьший счётчик среди бомб, которым этот блок мешает уехать (сам, через другие блоки или замок). */
+  function bombDue() {
+    var due = {};
+    function mark(q, t) {
+      if (due[q.id] <= t) return;
+      due[q.id] = t;
+      var D = DIRS[q.dir], x = q.hx + D.x, y = q.hy + D.y;
+      for (; inside(x, y); x += D.x, y += D.y) { var o = occ[y * L.w + x]; if (o >= 0) mark(pieces[o], t); }
+      if (locked(q)) pieces.forEach(function (k) { if (k.key === q.lock) mark(k, t); });
+    }
+    pieces.forEach(function (q) { if (q.bomb && q.state !== 'out' && !q.gone) mark(q, q.bomb); });
+    return due;
+  }
+  /* Лучший ход: сначала то, что нужно самой срочной бомбе, затем свободный блок, который открывает путь большему числу других. */
   G.bestMove = function () {
     if (!L) return -1;
-    var best = -1, bestScore = -1;
+    var best = -1, bestScore = -1, bestDue = Infinity, due = bombDue();
     pieces.forEach(function (q) {
-      if (q.gone || q.state !== 'idle' || locked(q) || scan(q).blocker !== -1) return;
-      var sc = (q.key !== undefined ? 5 : 0) + (q.ice ? -0.5 : 0) + (q.bomb ? 20 - q.bomb : 0);
+      if (q.gone || q.state === 'out' || locked(q) || scan(q).blocker !== -1) return;
+      var sc = (q.key !== undefined ? 5 : 0) + (q.ice ? -0.5 : 0), d = due[q.id] || Infinity;
       pieces.forEach(function (o) { if (!o.gone && o.state === 'idle' && o !== q && scan(o).blocker === q.id) sc++; });
-      if (sc > bestScore) { bestScore = sc; best = q.id; }
+      if (d < bestDue || d === bestDue && sc > bestScore) { bestDue = d; bestScore = sc; best = q.id; }
     });
     return best;
   };
+  /* Лучший ход уже подсвечен: новая подсказка ничего не добавит */
+  G.hintShown = function () { return hintId >= 0 && hintId === G.bestMove(); };
   G.hint = function () {
     if (!L || G.done) return false;
     var b = G.bestMove(); if (b < 0) return false;
