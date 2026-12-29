@@ -9,15 +9,15 @@ var LOCK_COL = ['#ffd54a', '#e8edf3', '#ff9f43'];
 var GOLD = { top: '#fff6c4', mid: '#ffc928', dark: '#c98a00', ink: '#5e4100' };
 
 var Game = (function () {
-  var G = { hearts: 3, maxHearts: 3, mistakes: 0, paused: false, level: 0, done: true };
+  var G = { hearts: 3, maxHearts: 3, mistakes: 0, paused: false, level: 0, done: true, won: false };
   var cv, cx, dpr = 1, W = 0, H = 0;
   var L = null, occ = [], pieces = [], alive = 0, total = 0, keysOut = {}, loseReason = '';
   var WORLD = { tray: '#f2fbf8', s1: '#cfe9e2', s2: '#e2f4ef', shadow: 'rgba(4,58,52,0.30)', stone: '#9aa9a6', stoneD: '#6f7f7c' };
   var cell = 40, ox = 0, oy = 0, depth = 6;
-  var parts = [], rings = [], shake = 0, flash = 0, hintId = -1, hintT = 0, combo = 0, comboT = 0, lastT = 0, winTimer = null, t0 = 0;
+  var parts = [], rings = [], shake = 0, flash = 0, hintId = -1, hintT = 0, combo = 0, comboT = 0, lastT = 0, endTimer = null, t0 = 0;
   var sweep = -1, stoneWob = {};
 
-  G.onWin = function () {}; G.onLose = function () {}; G.onHeart = function () {};
+  G.onWin = function () {}; G.onWinShow = function () {}; G.onLose = function () {}; G.onHeart = function () {};
   G.onCombo = function () {}; G.onFirstMistake = function () {}; G.onMove = function () {};
   G.onProgress = function () {}; G.onLocked = function () {}; G.onExit = function () {}; G.onIce = function () {}; G.onBombTick = function () {};
 
@@ -35,9 +35,11 @@ var Game = (function () {
     cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + 'px'; cv.style.height = H + 'px';
     layout();
   }
+  G.isLow = function () { return W > H && H < 540; };
   function layout() {
     if (!L) return;
     var top = 118, bottom = 112, side = 22;
+    if (G.isLow()) { top = 16; bottom = 20; side = 150; } // телефон на боку: кнопки по бокам, см. .low в style.css
     var aw = W - side * 2, ah = H - top - bottom;
     cell = Math.floor(Math.min(aw / L.w, ah / (L.h + 0.15), 74));
     depth = Math.round(cell * 0.13);
@@ -46,7 +48,7 @@ var Game = (function () {
   }
 
   G.start = function (n) {
-    clearTimeout(winTimer);
+    clearTimeout(endTimer);
     L = genLevel(n); G.level = n;
     occ = new Array(L.w * L.h).fill(-1); keysOut = {}; loseReason = '';
     L.stones.forEach(function (c) { occ[c] = -2; });
@@ -60,7 +62,7 @@ var Game = (function () {
     // блоки падают на поле волной сверху вниз
     pieces.forEach(function (q) { q.appear = -(q.hy * 0.05 + q.hx * 0.018) - 0.1; });
     alive = total = pieces.length; parts = []; rings = []; hintId = -1; combo = 0; sweep = -1; flash = 0;
-    G.hearts = G.maxHearts; G.mistakes = 0; G.done = false; G.paused = false; t0 = performance.now();
+    G.hearts = G.maxHearts; G.mistakes = 0; G.done = false; G.won = false; G.paused = false; t0 = performance.now();
     layout(); G.onHeart(G.hearts, false); G.onProgress(0, total);
   };
 
@@ -135,7 +137,7 @@ var Game = (function () {
       if (navigator.vibrate) try { navigator.vibrate(45); } catch (e) {}
       G.onHeart(G.hearts, true);
       if (G.mistakes === 1) G.onFirstMistake();
-      if (G.hearts <= 0) { G.done = true; loseReason = 'hearts'; setTimeout(function () { Sfx.lose(); G.onLose('hearts'); }, 750); }
+      if (G.hearts <= 0) { G.done = true; loseReason = 'hearts'; endTimer = setTimeout(function () { Sfx.lose(); G.onLose('hearts'); }, 750); }
       else tick(q);
     }
   }
@@ -162,14 +164,15 @@ var Game = (function () {
       parts.push({ x: c.x, y: c.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.6 + Math.random() * 0.5, max: 1.1, c: i % 3 ? '#ff8a3d' : '#ffe08a', s: 4 + Math.random() * 7 });
     }
     q.face = 1; q.faceT = 9; q.wob = 1;
-    setTimeout(function () { Sfx.lose(); G.onLose('bomb'); }, 900);
+    endTimer = setTimeout(function () { Sfx.lose(); G.onLose('bomb'); }, 900);
   }
 
   function finish() {
-    G.done = true;
-    winTimer = setTimeout(function () {
+    G.done = G.won = true;
+    G.onWin({ mistakes: G.mistakes, time: (performance.now() - t0) / 1000 }); // награда сразу, экран после анимации
+    endTimer = setTimeout(function () {
       sweep = 0; confetti(); Sfx.win();
-      setTimeout(function () { G.onWin({ mistakes: G.mistakes, time: (performance.now() - t0) / 1000 }); }, 700);
+      endTimer = setTimeout(function () { G.onWinShow(); }, 700);
     }, 420);
   }
 
@@ -178,7 +181,7 @@ var Game = (function () {
   G.revive = function () {
     if (loseReason === 'bomb') { pieces.forEach(function (o) { if (!o.gone && o.bomb) { o.bomb += 6; o.face = 0; } }); G.done = alive === 0; G.onBombTick(); }
     else G.addHearts(2);
-    loseReason = '';
+    loseReason = ''; G.paused = false;
   };
   G.setWorld = function (w) { for (var k in w) WORLD[k] = w[k]; };
   G.setSkin = function (pal) { for (var i = 0; i < 4; i++) COLORS[i] = pal[i]; };
@@ -516,7 +519,7 @@ var Game = (function () {
     requestAnimationFrame(loop);
   }
 
-  G.clear = function () { L = null; parts = []; };
+  G.clear = function () { clearTimeout(endTimer); L = null; parts = []; G.done = true; G.won = false; };
   G.remaining = function () { return alive; };
   G._state = function () { return { L: L, pieces: pieces, occ: occ, cell: cell, ox: ox, oy: oy, scan: scan, locked: locked }; };
   return G;

@@ -24,6 +24,7 @@ var I18N = {
     gift: 'Подарок дня: 30 монет', giftTaken: 'Подарок получен!',
     noTop: 'Рейтинг доступен в версии на Яндекс Играх. Твой уровень: {n}', you: 'Ты',
     addemo: 'Реклама (демо)', addemotext: 'Здесь платформа покажет рекламу.',
+    privacy: 'Настройки согласия на рекламу',
     adFail: 'Реклама сейчас недоступна, попробуй позже', combo: 'Серия x{n}!', perfect: 'Без ошибок! +{n}'
   },
   en: {
@@ -50,6 +51,7 @@ var I18N = {
     gift: 'Daily gift: 30 coins', giftTaken: 'Gift collected!',
     noTop: 'The leaderboard works in the Yandex Games version. Your level: {n}', you: 'You',
     addemo: 'Ad (demo)', addemotext: 'The platform shows an ad here.',
+    privacy: 'Ad consent settings',
     adFail: 'No ad right now, try later', combo: 'Streak x{n}!', perfect: 'No mistakes! +{n}'
   },
   tr: {
@@ -76,6 +78,7 @@ var I18N = {
     gift: 'Günün hediyesi: 30 altın', giftTaken: 'Hediye alındı!',
     noTop: 'Sıralama Yandex Games sürümünde çalışır. Seviyen: {n}', you: 'Sen',
     addemo: 'Reklam (demo)', addemotext: 'Platform burada reklam gösterir.',
+    privacy: 'Reklam izni ayarları',
     adFail: 'Şu an reklam yok, sonra dene', combo: 'Seri x{n}!', perfect: 'Hatasız! +{n}'
   }
 };

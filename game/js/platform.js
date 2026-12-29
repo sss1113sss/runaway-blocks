@@ -17,6 +17,7 @@ var Platform = (function () {
   var pauseCbs = [], resumeCbs = [];
   var lastScoreSent = 0, pendingScore = 0, scoreTimer = null;
   var STORE_KEY = 'strelki_save_v1';
+  var PROGRESS = 'level'; // поле сохранения, которое только растёт: по нему сравниваем устройство и облако
 
   function firePause() { pauseCbs.forEach(function (f) { try { f(); } catch (e) {} }); }
   function fireResume() { resumeCbs.forEach(function (f) { try { f(); } catch (e) {} }); }
@@ -51,7 +52,8 @@ var Platform = (function () {
         // Окно согласия на рекламу (GDPR/UMP), если требуется в стране игрока
         if (admob.requestConsentInfo) {
           return admob.requestConsentInfo().then(function (info) {
-            if (info && info.isConsentFormAvailable && info.status === 'REQUIRED' && admob.showConsentForm) return admob.showConsentForm();
+            notePrivacy(info);
+            if (info && info.isConsentFormAvailable && info.status === 'REQUIRED' && admob.showConsentForm) return admob.showConsentForm().then(notePrivacy);
           }).catch(function () {});
         }
       }).catch(function () {}).then(function () { prepAndroid(); });
@@ -59,6 +61,15 @@ var Platform = (function () {
     return initWeb();
   };
   function initWeb() { P.name = 'web'; P.lang = navigator.language || 'ru'; return Promise.resolve(); }
+
+  /* Google требует кнопку, которая снова открывает согласие, если статус REQUIRED */
+  P.privacyOptions = false;
+  function notePrivacy(info) {
+    if (info && info.privacyOptionsRequirementStatus) P.privacyOptions = info.privacyOptionsRequirementStatus === 'REQUIRED' && !!admob.showPrivacyOptionsForm;
+  }
+  P.showPrivacyOptions = function () {
+    return P.privacyOptions ? admob.showPrivacyOptionsForm().then(function () { return true; }).catch(function () { return false; }) : Promise.resolve(false);
+  };
 
   function prepAndroid() {
     if (!admob) return;
@@ -97,8 +108,14 @@ var Platform = (function () {
       }).then(done);
     }
     if (admob) {
-      return admob.showInterstitial().then(function () { return true; }).catch(function () { return false; })
-        .then(function (v) { prepAndroid(); return done(v); });
+      // showInterstitial() отвечает, когда реклама открылась, поэтому конец ждём по событиям
+      return new Promise(function (res) {
+        var hs = [];
+        function clean(v) { hs.forEach(function (h) { h.then ? h.then(function (x) { x.remove(); }) : h.remove(); }); hs = []; res(v); }
+        hs.push(admob.addListener('interstitialAdDismissed', function () { clean(true); }));
+        hs.push(admob.addListener('interstitialAdFailedToShow', function () { clean(false); }));
+        admob.showInterstitial().catch(function () { clean(false); });
+      }).then(function (v) { prepAndroid(); return done(v); });
     }
     return demoAd(1200).then(done);
   };
@@ -163,18 +180,30 @@ var Platform = (function () {
     try { local = JSON.parse(localStorage.getItem(STORE_KEY) || '{}') || {}; } catch (e) {}
     if (!player || !player.getData) return Promise.resolve(local);
     return withTimeout(player.getData(), 3000).then(function (cloud) {
-      cloud = cloud || {};
-      // берём более «продвинутое» сохранение
-      return (cloud.best || 0) >= (local.best || 0) ? Object.assign({}, local, cloud) : local;
+      if (!cloud) return local; // облако не ответило: не пишем в него, чтобы не затереть прогресс с другого устройства
+      cloudOk = true;
+      // больше прогресса важнее, при равном берём более свежее сохранение
+      var d = (cloud[PROGRESS] || 0) - (local[PROGRESS] || 0) || (cloud.savedAt || 0) - (local.savedAt || 0);
+      return d > 0 ? Object.assign({}, local, cloud) : Object.assign({}, cloud, local);
     }).catch(function () { return local; });
   };
-  var saveTimer = null;
-  P.save = function (data) {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(data)); } catch (e) {}
-    if (!player || !player.setData) return;
+  var saveTimer = null, unsent = null, cloudOk = false;
+  function sendCloud() {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(function () { player.setData(data, false).catch(function () {}); }, 800);
+    if (!unsent) return;
+    var d = unsent; unsent = null;
+    try { player.setData(d, true).catch(function () {}); } catch (e) {}
+  }
+  /* now = true: важное сохранение (победа), отправить в облако сразу */
+  P.save = function (data, now) {
+    data = Object.assign({}, data, { savedAt: Date.now() });
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(data)); } catch (e) {}
+    if (!cloudOk || !player.setData) return;
+    unsent = data; clearTimeout(saveTimer);
+    if (now) sendCloud(); else saveTimer = setTimeout(sendCloud, 800);
   };
+  document.addEventListener('visibilitychange', function () { if (document.hidden) sendCloud(); });
+  window.addEventListener('pagehide', sendCloud);
 
   return P;
 })();
